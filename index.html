@@ -9,8 +9,8 @@
   <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
   <link rel="preload" href="assets/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="style.css">
-  <script type="module" src="app.js"></script>
+  <link rel="stylesheet" href="style.css?v=2">
+  <script type="module" src="app.js?v=2"></script>
 </head>
 <body>
   <header class="top">
@@ -51,7 +51,24 @@
               <button class="tool" id="month-next" aria-label="Следующий месяц"><svg class="icon"><use href="assets/icons.svg#chevron-right"/></svg></button>
             </div>
             <div class="weeknames" aria-hidden="true"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div>
-            <div id="calendar" class="calendar"></div>
+            <div id="calendar" class="calendar" aria-label="Даты месяца"></div>
+            <form id="range-form" novalidate>
+              <div class="range-fields">
+                <label for="from">От
+                  <input id="from" type="date" min="0001-01-01" max="9999-12-31" required aria-describedby="range-hint">
+                </label>
+                <label for="to">До
+                  <input id="to" type="date" min="0001-01-01" max="9999-12-31" required aria-describedby="range-hint">
+                </label>
+              </div>
+              <div id="range-options" hidden>
+                <p id="range-hint" aria-live="polite"></p>
+                <div class="range-buttons">
+                  <button type="button" class="link" id="cancel-range">Отмена</button>
+                  <button type="submit" id="apply-range" class="primary">Показать период</button>
+                </div>
+              </div>
+            </form>
             <div class="divider"></div>
             <div class="filter-label">
               <h2>Тип события</h2>
@@ -70,26 +87,30 @@
             </div>
           </aside>
         </div>
-        <section class="panel agenda" aria-labelledby="period">
-          <div class="toolbar">
-            <div class="arrows">
-              <button class="tool" id="prev" aria-label="Назад"><svg class="icon"><use href="assets/icons.svg#chevron-left"/></svg></button>
-              <button class="tool" id="next" aria-label="Вперёд"><svg class="icon"><use href="assets/icons.svg#chevron-right"/></svg></button>
+        <section class="agenda" aria-labelledby="period">
+          <div class="panel agenda-head">
+            <div class="toolbar">
+              <div class="arrows">
+                <button class="tool" id="prev" aria-label="Назад"><svg class="icon"><use href="assets/icons.svg#chevron-left"/></svg></button>
+                <button class="tool" id="next" aria-label="Вперёд"><svg class="icon"><use href="assets/icons.svg#chevron-right"/></svg></button>
+              </div>
+              <h2 id="period" aria-live="polite"></h2>
+              <button class="secondary compact" id="today">Сегодня</button>
+              <div class="grow"></div>
+              <div class="switch" role="group" aria-label="Вид расписания">
+                <button id="week" aria-pressed="true">Неделя</button>
+                <button id="day" aria-pressed="false">День</button>
+                <button id="range" aria-pressed="false" title="Выбрать даты от и до">Период</button>
+              </div>
+              <button id="filters" class="tool mobile" aria-label="Календарь и фильтры">
+                <svg class="icon"><use href="assets/icons.svg#sliders-horizontal"/></svg>
+              </button>
             </div>
-            <h2 id="period" aria-live="polite"></h2>
-            <button class="secondary compact" id="today">Сегодня</button>
-            <div class="grow"></div>
-            <div class="switch" role="group" aria-label="Вид расписания">
-              <button id="week" aria-pressed="true">Неделя</button>
-              <button id="day" aria-pressed="false">День</button>
-            </div>
-            <button id="filters" class="tool mobile" aria-label="Календарь и фильтры">
-              <svg class="icon"><use href="assets/icons.svg#sliders-horizontal"/></svg>
-            </button>
+            <div class="mobile strip" id="strip"></div>
+            <div id="applied" class="applied" hidden></div>
           </div>
-          <div class="mobile strip" id="strip"></div>
-          <div id="applied" class="applied" hidden></div>
           <div id="schedule"></div>
+          <button class="secondary more-days" id="more-days" hidden>Показать следующие дни</button>
         </section>
       </div>
     </div>
@@ -98,7 +119,7 @@
   <dialog id="mobile-dialog" aria-label="Календарь и фильтры">
     <div class="dialog-top"><h2>Календарь и фильтры</h2><button class="tool" data-close aria-label="Закрыть"><svg class="icon"><use href="assets/icons.svg#x"/></svg></button></div>
     <div id="mobile-side-slot"></div>
-    <button class="primary stretch" id="show-results" data-close>Показать события</button>
+    <button class="primary stretch" id="show-results">Показать события</button>
   </dialog>
   <dialog id="editor" aria-labelledby="editor-title">
     <form id="event-form" novalidate>

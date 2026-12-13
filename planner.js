@@ -2,7 +2,7 @@
 const file = '/schedule.plan';
 const key = 'semester-planner.schedule.v1';
 const viewKey = 'semester-planner.view.v1';
-const initial = { date: '2026-12-16', week: true, type: '', priority: '' };
+const initial = { date: '2026-12-16', week: true, from: '', to: '', type: '', priority: '' };
 
 let core;
 let example;
@@ -16,7 +16,16 @@ function checked(result) {
   return result;
 }
 
+export function rangeView(from, to) {
+  return checked(core.getRange(from, to, state.type, state.priority));
+}
+
+export function calendarPage(from, to) {
+  return checked(core.getDays(from, to));
+}
+
 export function view() {
+  if (state.from) return rangeView(state.from, state.to);
   return checked(core.getView(state.date, state.week, state.type, state.priority));
 }
 
@@ -38,8 +47,10 @@ export function rememberView() {
 }
 
 export async function start() {
-  const { default: createPlanner } = await import('./assets/planner.mjs');
-  core = await createPlanner();
+  const { default: createPlanner } = await import('./assets/planner.mjs?v=2');
+  core = await createPlanner({
+    locateFile: name => new URL(`./assets/${name}?v=2`, import.meta.url).href
+  });
   example = core.FS.readFile('/example.plan', { encoding: 'utf8' });
   try {
     saved = localStorage.getItem(key);
@@ -63,7 +74,16 @@ export async function start() {
         ['date', 'type', 'priority'].every(k => typeof previous[k] === 'string')) {
       const { date, week, type, priority } = previous;
       Object.assign(state, { date, week, type, priority });
-      state.date = view().date;
+      if (typeof previous.from === 'string' && previous.from &&
+          typeof previous.to === 'string' && previous.to) {
+        const period = rangeView(previous.from, previous.to);
+        state.from = period.first;
+        state.to = period.last;
+        state.week = false;
+        state.date = period.first;
+      } else {
+        state.date = view().date;
+      }
     }
   } catch {
     Object.assign(state, initial);

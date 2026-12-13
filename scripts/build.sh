@@ -1,25 +1,35 @@
 #!/usr/bin/env bash
-# Сборка из исходного дистрибутива. Рабочий каталог планировщика не нужен.
+# Копируем только файлы, необходимые для сборки WebAssembly.
 set -euo pipefail
-if [[ $# != 1 || ! -f "$1" ]]; then
-  echo "Запуск: scripts/build.sh /путь/к/semester-planner.zip" >&2
+if [[ $# != 1 || ! -e "$1" ]]; then
+  echo "Запуск: scripts/build.sh <semester-planner.zip или папка проекта>" >&2
   exit 2
 fi
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-python3 - "$1" "$work" <<'PY'
-import hashlib, pathlib, sys, zipfile
-archive = pathlib.Path(sys.argv[1])
-digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-if digest != '04ff35fb3e261cb6fbd6db44ee26ed27f9fcfaaa4b3e429e24d93c6805ea35c2':
-    sys.exit('Нужен архив semester-planner.zip из версии d94649e.')
-with zipfile.ZipFile(archive) as z:
-    z.extractall(sys.argv[2])
-PY
+python3 - "$1" "$work" "$root/scripts/source.sha256" <<'PYTHON'
+import hashlib
+from pathlib import Path
+import sys
+from zipfile import ZipFile
 
-cd "$work/semester-planner"
+source, target, manifest = map(Path, sys.argv[1:])
+archive = ZipFile(source) if source.is_file() else None
+for record in manifest.read_text().splitlines():
+    digest, name = record.split()
+    content = archive.read('semester-planner/' + name) if archive else (source / name).read_bytes()
+    if hashlib.sha256(content).hexdigest() != digest:
+        sys.exit('Версия исходников отличается от ожидаемой в ' + name)
+    output = target / name
+    output.parent.mkdir(exist_ok=True, parents=True)
+    output.write_bytes(content)
+if archive:
+    archive.close()
+PYTHON
+
+cd "$work"
 em++ -std=c++20 -Oz -flto -fexceptions -lembind -Iinclude \
   src/calendar.cpp src/event.cpp src/planner.cpp src/file_storage.cpp \
   "$root/bridge/web.cpp" --embed-file examples/december.plan@/example.plan \

@@ -1,4 +1,4 @@
-import { state, start, view, month, today, save, remove, reset, rememberView, warning } from './planner.js';
+import { state, start, view, rangeView, calendarPage, month, today, save, remove, reset, rememberView, warning } from './planner.js?v=2';
 
 const $ = id => document.getElementById(id);
 const icon = name => `<svg class="icon" aria-hidden="true"><use href="assets/icons.svg#${name}"/></svg>`;
@@ -6,7 +6,7 @@ const types = ['Все типы', 'Пары', 'Дедлайны', 'Экзаме�
 const typeNames = ['', 'Пара', 'Дедлайн', 'Экзамен', 'Личная задача'];
 const symbols = ['layout-grid', 'graduation-cap', 'flag', 'book-open-check', 'circle-check-big'];
 const levels = ['Все приоритеты', 'Низкий', 'Обычный', 'Высокий'];
-const weekdays = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
+const weekday = new Intl.DateTimeFormat('ru-RU', { weekday: 'long', timeZone: 'UTC' });
 const shortDays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const months = 'января февраля марта апреля мая июня июля августа сентября октября ноября декабря'.split(' ');
 const titles = 'Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь'.split(' ');
@@ -22,6 +22,10 @@ let grid;
 let editing;
 let menuButton;
 let toastTimer;
+let picking = '';
+let moreDays = '';
+let visiblePages = 1;
+let groups;
 
 // В HTML попадают только экранированные названия и места. ID и даты выдаёт C++.
 function escapeText(text) {
@@ -31,8 +35,8 @@ function escapeText(text) {
 }
 
 function periodLabel() {
-  if (!state.week) return dayLabel(state.date);
   const { first, last } = schedule;
+  if (first === last) return dayLabel(first);
   if (year(first) !== year(last)) return dayLabel(first) + ' – ' + dayLabel(last);
   if (monthName(first) !== monthName(last)) {
     return `${dayNumber(first)} ${monthName(first)} – ${dayLabel(last)}`;
@@ -58,14 +62,119 @@ function renderMonth(date) {
   $('month').textContent = monthName(grid.first, titles) + ' ' + year(grid.first);
   $('month-prev').disabled = !grid.previous;
   $('month-next').disabled = !grid.next;
+  const from = picking ? $('from').value : schedule.first;
+  const to = picking ? $('to').value : schedule.last;
+  const range = Boolean(picking || state.from);
   $('calendar').innerHTML = grid.dates.map(d => {
     if (!d) return '<span></span>';
     const adjacent = d.slice(0, 7) !== grid.first.slice(0, 7);
-    const inWeek = state.week && d >= schedule.first && d <= schedule.last;
-    return `<button class="date-cell ${adjacent ? 'muted' : ''} ${inWeek ? 'in-week' : ''}"
-      data-date="${d}" aria-pressed="${d === state.date}" aria-label="${dayLabel(d)}">
+    const selected = range ? d === from || d === to : d === state.date;
+    const inside = from && to && d >= from && d <= to;
+    const classes = ['date-cell', adjacent && 'muted', inside && 'in-week',
+      d === from && 'range-start', d === to && 'range-end'].filter(Boolean).join(' ');
+    return `<button class="${classes}" data-date="${d}" aria-pressed="${selected}" aria-label="${dayLabel(d)}">
       <span>${dayNumber(d)}</span></button>`;
   }).join('');
+}
+
+function markMode() {
+  const range = Boolean(state.from || picking);
+  $('range').setAttribute('aria-pressed', range);
+  $('week').setAttribute('aria-pressed', !range && state.week);
+  $('day').setAttribute('aria-pressed', !range && !state.week);
+  $('range-options').hidden = !picking;
+  $('from').classList.toggle('picking', picking === 'from');
+  $('to').classList.toggle('picking', picking === 'to');
+}
+
+function resetSelection() {
+  picking = '';
+  $('from').value = schedule.first;
+  $('to').value = schedule.last;
+  $('range-hint').textContent = '';
+  $('show-results').textContent = 'Показать ' + countLabel(schedule.items.length);
+  markMode();
+  renderMonth(state.date);
+}
+
+function pickBoundary(field) {
+  picking = field;
+  markMode();
+  $('range-hint').classList.remove('invalid');
+  $('range-hint').textContent = field === 'from'
+    ? 'Выберите начало на календаре или введите даты.'
+    : 'Выберите последний день включительно.';
+  $('show-results').textContent = 'Применить даты и фильтры';
+}
+
+function applySelection() {
+  const from = $('from').value;
+  const to = $('to').value;
+  let period;
+  try {
+    if (!from || !to) throw new Error('Укажите обе даты периода.');
+    period = rangeView(from, to);
+  } catch (error) {
+    $('range-hint').classList.add('invalid');
+    $('range-hint').textContent = error.message;
+    return;
+  }
+  if ($('mobile-dialog').open) $('mobile-dialog').close();
+  navigate({ date: period.first, week: false, from: period.first, to: period.last });
+}
+
+function selectDate(date) {
+  if (!picking && !state.from) return openDay(date);
+  if (picking !== 'to' || !$('from').value) {
+    $('from').value = date;
+    $('to').value = '';
+    pickBoundary('to');
+    renderMonth(date);
+  } else {
+    $('to').value = date;
+    renderMonth(grid.first);
+    applySelection();
+  }
+}
+
+function stepPeriod(direction) {
+  const date = schedule[direction];
+  if (!date) return;
+  if (state.from) {
+    navigate({ date, from: date, to: schedule[direction + 'End'] });
+  } else {
+    navigate({ date });
+  }
+}
+
+function connectRange() {
+  $('range').onclick = () => {
+    if (isMobile.matches && !$('mobile-dialog').open) $('mobile-dialog').showModal();
+    pickBoundary('from');
+    renderMonth(schedule.first);
+    if (isMobile.matches) $('mobile-dialog').scrollTop = 0;
+    else $('from').focus({ preventScroll: true });
+  };
+  for (const key of ['from', 'to']) {
+    const field = $(key);
+    field.onfocus = () => pickBoundary(key);
+    field.oninput = () => pickBoundary(key);
+    field.onchange = () => {
+      if (field.value && field.validity.valid) renderMonth(field.value);
+    };
+  }
+  $('range-form').onsubmit = event => {
+    event.preventDefault();
+    applySelection();
+  };
+  $('cancel-range').onclick = resetSelection;
+  $('show-results').onclick = () => {
+    if (picking) applySelection();
+    else $('mobile-dialog').close();
+  };
+  $('mobile-dialog').onclose = () => {
+    if (picking) resetSelection();
+  };
 }
 
 function renderFilters() {
@@ -83,7 +192,6 @@ function renderFilters() {
   ].map(([key, label]) => state[key]
     ? `<button class="chip" data-remove="${key}" aria-label="Снять фильтр «${label}»">${label}${icon('x')}</button>`
     : '').join('');
-  $('show-results').textContent = 'Показать ' + countLabel(schedule.items.length);
 }
 
 function eventRow(item) {
@@ -108,52 +216,72 @@ function eventRow(item) {
   </article>`;
 }
 
+function dayBlock(date) {
+  const rows = groups.get(date) || [];
+  const name = weekday.format(new Date(date + 'T00:00:00Z'));
+  const dateText = year(schedule.first) === year(schedule.last)
+    ? `${dayNumber(date)} ${monthName(date)}` : dayLabel(date);
+  const current = !state.from && date === state.date;
+  return `<section class="day-group panel ${current ? 'chosen' : ''}" data-day="${date}">
+    <div class="day-head">
+      <h3><button class="day-label" data-date="${date}" aria-label="Открыть день, ${dayLabel(date)}">
+        <time datetime="${date}">${name[0].toUpperCase() + name.slice(1)}, ${dateText}</time>
+      </button></h3>
+      <button class="tool add-here" data-add="${date}" title="Добавить событие" aria-label="Добавить событие, ${dayLabel(date)}">${icon('plus')}</button>
+    </div>
+    <div class="entries">${rows.length ? rows.map(eventRow).join('') :
+      `<div class="day-empty">Нет событий<button class="link" data-add="${date}">Добавить событие</button></div>`}
+    </div></section>`;
+}
+
+function appendDays(from) {
+  const page = calendarPage(from, schedule.last);
+  $('schedule').insertAdjacentHTML('beforeend', page.dates.map(dayBlock).join(''));
+  moreDays = page.more;
+  $('more-days').hidden = !moreDays;
+}
+
 function renderAgenda() {
-  const { items, days } = schedule;
-  $('strip').innerHTML = days.map((date, i) => date
+  const { items } = schedule;
+  $('strip').hidden = Boolean(state.from);
+  $('strip').innerHTML = (schedule.days || []).map((date, i) => date
     ? `<button data-date="${date}" aria-pressed="${state.date === date}" aria-label="${dayLabel(date)}">
          ${shortDays[i]}<strong>${dayNumber(date)}</strong></button>`
     : '<span></span>').join('');
+  $('more-days').hidden = true;
   if (!items.length && filtered()) {
-    $('schedule').innerHTML = `<div class="empty">${icon('list-filter')}<h3>Подходящих событий нет</h3>
+    $('schedule').innerHTML = `<div class="empty panel">${icon('list-filter')}<h3>Подходящих событий нет</h3>
       <p>Смените период или уберите один из фильтров.</p><button id="show-all" class="secondary">Снять фильтры</button></div>`;
     return;
   }
-  // Группируем уже отобранные и отсортированные Planner записи для показа.
-  const groups = new Map();
+  // Даты, порядок и фильтрацию задаёт C++. Здесь собираются только блоки на экране.
+  groups = new Map();
   for (const item of items) {
     if (!groups.has(item.date)) groups.set(item.date, []);
     groups.get(item.date).push(item);
   }
-  $('schedule').innerHTML = days.map((date, i) => {
-    if (!date || (!state.week && date !== state.date)) return '';
-    const rows = groups.get(date) || [];
-    if (filtered() && !rows.length) return '';
-    return `<section class="day-group ${date === state.date ? 'chosen' : ''}" data-day="${date}">
-      <button class="day-label" data-date="${date}" aria-label="Открыть день, ${dayLabel(date)}">
-        <strong>${dayNumber(date)}</strong><span>${weekdays[i]}</span>
-      </button>
-      <div class="entries">${rows.length ? rows.map(eventRow).join('') :
-        `<div class="day-empty">Нет событий<button class="link" data-add="${date}">${icon('plus')}Добавить</button></div>`}
-      </div></section>`;
-  }).join('');
+  $('schedule').replaceChildren();
+  if (filtered()) {
+    $('schedule').innerHTML = Array.from(groups.keys(), dayBlock).join('');
+  } else {
+    appendDays(schedule.first);
+    for (let page = 1; page < visiblePages && moreDays; ++page) appendDays(moreDays);
+  }
 }
 
-function render() {
+function render(keepDates = false) {
   closeMenu();
   schedule = view();
   $('count').textContent = countLabel(schedule.items.length);
   $('period').textContent = periodLabel();
   $('prev').disabled = !schedule.previous;
   $('next').disabled = !schedule.next;
-  $('week').setAttribute('aria-pressed', state.week);
-  $('day').setAttribute('aria-pressed', !state.week);
   $('warning').textContent = warning;
   $('warning').hidden = !warning;
   $('status').innerHTML = warning
     ? icon('triangle-alert') + 'Ограничения записи'
     : icon('circle-check') + 'Сохранено в браузере';
-  renderMonth(state.date);
+  if (!keepDates || !picking) resetSelection();
   renderFilters();
   renderAgenda();
   rememberView();
@@ -161,12 +289,14 @@ function render() {
 
 function navigate(patch) {
   Object.assign(state, patch);
-  render();
+  const filterChange = 'priority' in patch || 'type' in patch;
+  if (!filterChange) visiblePages = 1;
+  render(filterChange);
 }
 
 function openDay(date) {
   if ($('mobile-dialog').open) $('mobile-dialog').close();
-  navigate({ date, week: false });
+  navigate({ date, week: false, from: '', to: '' });
 }
 
 function showEditor(item, move = false, date = state.date) {
@@ -195,11 +325,18 @@ function submitEvent(event) {
     const moved = editing && (editing.date !== item.date || editing.time !== item.time);
     $('editor').close();
     state.date = item.date;
+    if (state.from && (item.date < state.from || item.date > state.to)) {
+      // После переноса за пределы периода сразу показываем новый день.
+      state.from = state.to = '';
+    }
     // Оставляем выбранные фильтры, если изменённое событие по-прежнему видно.
     if (filtered() && !view().items.some(entry => entry.id === item.id)) {
       state.type = state.priority = '';
     }
     render();
+    const row = document.querySelector(`[data-id="${item.id}"]`);
+    if (row) row.scrollIntoView({ block: 'nearest' });
+    else if (state.from) openDay(item.date);
     announce(`Событие #${item.id} ${moved ? 'перенесено' : editing ? 'изменено' : 'добавлено'}`);
   } catch (error) {
     $('form-error').textContent = error.message;
@@ -216,7 +353,10 @@ function confirmAction(item) {
   $('confirm-action').onclick = () => {
     try {
       if (item) remove(item.id);
-      else reset();
+      else {
+        reset();
+        visiblePages = 1;
+      }
       $('confirm').close();
       $('editor').close();
       render();
@@ -266,13 +406,18 @@ function moveFilters() {
 }
 
 function connect() {
-  $('prev').onclick = () => navigate({ date: schedule.previous });
-  $('next').onclick = () => navigate({ date: schedule.next });
-  $('today').onclick = () => navigate({ date: today() });
+  connectRange();
+  $('prev').onclick = () => stepPeriod('previous');
+  $('next').onclick = () => stepPeriod('next');
+  $('today').onclick = () => navigate({ date: today(), from: '', to: '' });
   $('month-prev').onclick = () => renderMonth(grid.previous);
   $('month-next').onclick = () => renderMonth(grid.next);
-  $('week').onclick = () => navigate({ week: true });
-  $('day').onclick = () => navigate({ week: false });
+  $('week').onclick = () => navigate({ week: true, from: '', to: '' });
+  $('day').onclick = () => openDay(state.date);
+  $('more-days').onclick = () => {
+    visiblePages++;
+    appendDays(moreDays);
+  };
   $('filters').onclick = () => $('mobile-dialog').showModal();
   $('quick').onclick = () => navigate(important() ? { type: '', priority: '' } : { type: '2', priority: '3' });
   $('priority').onchange = event => navigate({ priority: event.target.value });
@@ -288,13 +433,17 @@ function connect() {
     closeMenu();
     if (!button) return;
     const data = button.dataset;
-    if (data.date) openDay(data.date);
+    if (data.date) {
+      if (button.closest('#calendar')) selectDate(data.date);
+      else openDay(data.date);
+    }
     if (data.add) showEditor(null, false, data.add);
     if ('type' in data) navigate({ type: data.type });
     if (data.remove) navigate({ [data.remove]: '' });
     if (button.id === 'show-all') $('clear').click();
   });
   document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && picking && !document.querySelector('dialog[open]')) resetSelection();
     if (event.key === 'Escape' && menuButton) {
       menuButton.focus();
       closeMenu();
