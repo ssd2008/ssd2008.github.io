@@ -312,6 +312,9 @@ dialog::backdrop { background: rgb(25 32 58 / 35%); backdrop-filter: blur(3px); 
 .fields label { display: grid; gap: 6px; font-weight: 550; min-width: 0; }
 .fields .full { grid-column: 1 / -1; }
 .fields label input { margin: 0; }
+#date-hint { margin-top: -9px; font-size: 13px; color: var(--muted); }
+#date[aria-invalid="true"] { border-color: var(--red); }
+#date-hint.invalid { color: var(--red); font-weight: 550; }
 .dialog-buttons { margin-top: 26px; gap: 10px; }
 .danger-text, .error { color: var(--red); }
 .destructive { background: var(--red); }

@@ -11,6 +11,8 @@ const key = 'semester-planner.schedule.v1';
 
 async function check(context) {
   const page = await context.newPage();
+  // Учебный пример относится к декабрю 2026 года. В Москве уже следующий день.
+  await page.clock.setFixedTime(new Date('2026-12-12T22:30:00Z'));
   const issues = [];
   const requests = [];
   page.on('pageerror', e => issues.push(e.message));
@@ -179,6 +181,54 @@ async function check(context) {
   assert.deepEqual(await ids(), ['1', '2', '3', '4', '5', '6', '7', '8']);
   console.log('✓ Пустой заголовок, добавление, экранирование, правка, удаление и сброс');
 
+  const saved = () => page.evaluate(key => localStorage.getItem(key), key);
+  const before = await saved();
+  const min = '2026-09-01';
+  const max = '2036-12-13';
+  await click('#add');
+  await page.fill('#title', 'Сдать практикум');
+  await page.selectOption('#type', '2');
+  assert.equal(await page.getAttribute('#date', 'min'), min);
+  assert.equal(await page.getAttribute('#date', 'max'), max);
+  for (const date of ['1726-12-14', '2026-08-31', '2036-12-14']) {
+    await page.fill('#date', date);
+    await click('#submit');
+    assert.ok(await page.isVisible('#editor'));
+    assert.equal(await page.getAttribute('#date', 'aria-invalid'), 'true');
+    assert.match(await page.innerText('#date-hint'), /01\.09\.2026.*13\.12\.2036/);
+    assert.equal(await page.inputValue('#title'), 'Сдать практикум');
+    assert.equal(await saved(), before);
+  }
+  await page.fill('#date', min);
+  assert.equal(await page.getAttribute('#date', 'aria-invalid'), 'false');
+  await click('#submit');
+  assert.equal(await time(min, 10), 'Весь день');
+  assert.equal(await page.locator('[data-add="2026-08-31"]').count(), 0);
+  const created = await saved();
+  await click('[data-id="10"] .move');
+  await page.fill('#date', '2036-12-14');
+  await click('#submit');
+  assert.equal(await saved(), created);
+  await page.fill('#date', max);
+  await click('#submit');
+  await page.reload();
+  assert.equal(await time(max, 10), 'Весь день');
+  await reset();
+  // Старая запись не должна блокировать всё расписание.
+  await page.evaluate(key => localStorage.setItem(key,
+    localStorage.getItem(key).replace('7 2026-12-18', '7 1726-12-18')), key);
+  await page.reload();
+  await page.waitForSelector('#app');
+  assert.equal(await page.isVisible('#warning'), false);
+  await enterRange('1726-12-18', '1726-12-18');
+  assert.deepEqual(await ids(), ['7']);
+  await click('[data-id="7"] .move');
+  await page.fill('#date', '2026-12-19');
+  await click('#submit');
+  assert.equal(await time('2026-12-19', 7), '18:00');
+  await reset();
+  console.log('✓ Даты добавления и переноса, обе границы, сохранность данных и исправление записи за 1726 год');
+
   const result = await page.evaluate(async () => {
     // Независимый экземпляр модуля без ограничений HTML-полей.
     const { default: createPlanner } = await import('/assets/planner.mjs');
@@ -188,6 +238,9 @@ async function check(context) {
     const update = (date, time) => cpp.updateEvent('7', 'Задание', '2', date, time, '3', '');
     const errors = [
       update('2026-02-29', '10:00'), update('2026-04-31', '11:00'),
+      update('1726-12-14', '12:00'), update('2036-12-14', '10:30'),
+      cpp.updateEvent('', 'Дедлайн', '2', '2026-08-31', '', '3', ''),
+      cpp.updateEvent('', 'Пара', '1', '1726-09-01', '', '2', ''),
       update('2026-01-01', '24:00'), cpp.deleteEvent('123456'),
       cpp.getView('2026-12-16', true, '257', '3'),
       cpp.getRange('2026-12-16', '2026-12-14', '', ''),
@@ -243,6 +296,13 @@ async function check(context) {
   await reset();
   await click('#strip [data-date="2026-12-15"]');
   assert.deepEqual(await ids(), ['3']);
+  await click('#add');
+  await page.fill('#title', 'Неверный год');
+  await page.fill('#date', '1726-12-15');
+  await click('#submit');
+  assert.ok(await page.isVisible('#date-hint.invalid'));
+  assert.ok(await page.locator('#editor').evaluate(el => el.scrollWidth <= el.clientWidth));
+  await click('#editor .secondary[data-close]');
   console.log('✓ Ширины 320–1440 px, мобильные фильтры, перенос в другую неделю и выбор дня');
 
   await page.evaluate(key => localStorage.setItem(key, 'сломанная копия'), key);
@@ -252,6 +312,18 @@ async function check(context) {
   await reset();
   assert.equal(await page.locator('#warning').isVisible(), false);
   assert.equal(await time('2026-12-18', 7), '18:00');
+  for (const [now, first, last] of [
+    ['2027-08-31T20:59:59Z', '2026-09-01', '2037-08-31'],
+    ['2027-08-31T21:00:00Z', '2027-09-01', '2037-09-01'],
+    ['2028-02-29T09:00:00Z', '2027-09-01', '2038-02-28']
+  ]) {
+    await page.clock.setFixedTime(new Date(now));
+    await click('#add');
+    assert.equal(await page.getAttribute('#date', 'min'), first);
+    assert.equal(await page.getAttribute('#date', 'max'), last);
+    await click('#editor .secondary[data-close]');
+  }
+  console.log('✓ Смена учебного года в полночь по местному времени и 29 февраля');
   assert.deepEqual([...new Set(requests)], [url.origin]);
   assert.deepEqual(issues, []);
   console.log('✓ Восстановление после ошибки, все ресурсы локальные, ошибок консоли нет');

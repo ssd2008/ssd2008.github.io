@@ -134,8 +134,12 @@ val calendar_page(std::string from, std::string to) {
 
 val get_today() {
   return checked([] {
+    const auto date = today();
+    const auto allowed = event_dates(date);
     auto result = val::object();
-    result.set("date", iso(today()));
+    result.set("date", iso(date));
+    result.set("min", iso(allowed.first()));
+    result.set("max", iso(allowed.last()));
     return result;
   });
 }

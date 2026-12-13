@@ -1,4 +1,4 @@
-import { state, start, view, rangeView, calendarPage, month, today, save, remove, reset, rememberView, warning } from './planner.js?v=2';
+import { state, start, view, rangeView, calendarPage, month, eventDates, save, remove, reset, rememberView, warning } from './planner.js?v=3';
 
 const $ = id => document.getElementById(id);
 const icon = name => `<svg class="icon" aria-hidden="true"><use href="assets/icons.svg#${name}"/></svg>`;
@@ -18,6 +18,7 @@ const filtered = () => Boolean(state.type || state.priority);
 const important = () => state.type === '2' && state.priority === '3';
 const isMobile = matchMedia('(max-width: 900px)');
 let schedule;
+let dates;
 let grid;
 let editing;
 let menuButton;
@@ -216,8 +217,13 @@ function eventRow(item) {
   </article>`;
 }
 
+function canSchedule(date) {
+  return date >= dates.min && date <= dates.max;
+}
+
 function dayBlock(date) {
   const rows = groups.get(date) || [];
+  const available = canSchedule(date);
   const name = weekday.format(new Date(date + 'T00:00:00Z'));
   const dateText = year(schedule.first) === year(schedule.last)
     ? `${dayNumber(date)} ${monthName(date)}` : dayLabel(date);
@@ -227,10 +233,10 @@ function dayBlock(date) {
       <h3><button class="day-label" data-date="${date}" aria-label="Открыть день, ${dayLabel(date)}">
         <time datetime="${date}">${name[0].toUpperCase() + name.slice(1)}, ${dateText}</time>
       </button></h3>
-      <button class="tool add-here" data-add="${date}" title="Добавить событие" aria-label="Добавить событие, ${dayLabel(date)}">${icon('plus')}</button>
+      ${available ? `<button class="tool add-here" data-add="${date}" title="Добавить событие" aria-label="Добавить событие, ${dayLabel(date)}">${icon('plus')}</button>` : ''}
     </div>
     <div class="entries">${rows.length ? rows.map(eventRow).join('') :
-      `<div class="day-empty">Нет событий<button class="link" data-add="${date}">Добавить событие</button></div>`}
+      `<div class="day-empty">Нет событий${available ? `<button class="link" data-add="${date}">Добавить событие</button>` : ''}</div>`}
     </div></section>`;
 }
 
@@ -272,6 +278,7 @@ function renderAgenda() {
 function render(keepDates = false) {
   closeMenu();
   schedule = view();
+  dates = eventDates();
   $('count').textContent = countLabel(schedule.items.length);
   $('period').textContent = periodLabel();
   $('prev').disabled = !schedule.previous;
@@ -299,14 +306,28 @@ function openDay(date) {
   navigate({ date, week: false, from: '', to: '' });
 }
 
+function dateHint() {
+  const field = $('date');
+  const invalid = !field.validity.valid;
+  field.setAttribute('aria-invalid', invalid);
+  $('date-hint').classList.toggle('invalid', invalid);
+  const from = dates.min.split('-').reverse().join('.');
+  const to = dates.max.split('-').reverse().join('.');
+  $('date-hint').textContent = (invalid ? 'Выберите дату с ' : 'С ') + from + ' по ' + to + ' включительно';
+}
+
 function showEditor(item, move = false, date = state.date) {
   editing = item;
+  dates = eventDates();
   $('editor-title').textContent = move ? 'Перенести событие' : item ? 'Изменить событие' : 'Добавить событие';
   $('move-title').hidden = !move;
   $('move-title').textContent = move ? `#${item.id} · ${item.title}` : '';
   document.querySelectorAll('.details').forEach(field => { field.hidden = move; });
   $('title').value = item?.title ?? '';
-  $('date').value = item?.date ?? date;
+  $('date').min = dates.min;
+  $('date').max = dates.max;
+  $('date').value = item?.date ?? (canSchedule(date) ? date : dates.date);
+  dateHint();
   $('time').value = item?.time ?? '';
   $('type').value = item?.type ?? (state.type || '1');
   $('level').value = item?.priority ?? (state.priority || '2');
@@ -339,6 +360,12 @@ function submitEvent(event) {
     else if (state.from) openDay(item.date);
     announce(`Событие #${item.id} ${moved ? 'перенесено' : editing ? 'изменено' : 'добавлено'}`);
   } catch (error) {
+    if (!$('date').validity.valid) {
+      $('form-error').hidden = true;
+      dateHint();
+      $('date').focus();
+      return;
+    }
     $('form-error').textContent = error.message;
     $('form-error').hidden = false;
   }
@@ -409,7 +436,7 @@ function connect() {
   connectRange();
   $('prev').onclick = () => stepPeriod('previous');
   $('next').onclick = () => stepPeriod('next');
-  $('today').onclick = () => navigate({ date: today(), from: '', to: '' });
+  $('today').onclick = () => navigate({ date: eventDates().date, from: '', to: '' });
   $('month-prev').onclick = () => renderMonth(grid.previous);
   $('month-next').onclick = () => renderMonth(grid.next);
   $('week').onclick = () => navigate({ week: true, from: '', to: '' });
@@ -426,6 +453,7 @@ function connect() {
   $('reset').disabled = false;
   $('add').onclick = () => showEditor();
   $('event-form').onsubmit = submitEvent;
+  $('date').oninput = dateHint;
   $('editor-delete').onclick = () => confirmAction(editing);
   document.addEventListener('click', event => {
     const button = event.target.closest('button');

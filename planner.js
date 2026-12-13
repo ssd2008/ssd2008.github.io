@@ -29,8 +29,8 @@ export function view() {
   return checked(core.getView(state.date, state.week, state.type, state.priority));
 }
 
-export function today() {
-  return checked(core.getToday()).date;
+export function eventDates() {
+  return checked(core.getToday());
 }
 
 export function month(date) {
@@ -47,9 +47,9 @@ export function rememberView() {
 }
 
 export async function start() {
-  const { default: createPlanner } = await import('./assets/planner.mjs?v=2');
+  const { default: createPlanner } = await import('./assets/planner.mjs?v=3');
   core = await createPlanner({
-    locateFile: name => new URL(`./assets/${name}?v=2`, import.meta.url).href
+    locateFile: name => new URL(`./assets/${name}?v=3`, import.meta.url).href
   });
   example = core.FS.readFile('/example.plan', { encoding: 'utf8' });
   try {

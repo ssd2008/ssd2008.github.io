@@ -9,8 +9,8 @@
   <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
   <link rel="preload" href="assets/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="style.css?v=2">
-  <script type="module" src="app.js?v=2"></script>
+  <link rel="stylesheet" href="style.css?v=3">
+  <script type="module" src="app.js?v=3"></script>
 </head>
 <body>
   <header class="top">
@@ -129,8 +129,9 @@
         <label class="full details">Название
           <input name="title" id="title" autocomplete="off" maxlength="160" placeholder="Например, семинар по алгоритмам" required>
         </label>
-        <label>Дата<input id="date" name="date" type="date" min="0001-01-01" max="9999-12-31" required></label>
+        <label>Дата<input id="date" name="date" type="date" aria-describedby="date-hint" required></label>
         <label>Время<input id="time" name="time" type="time"></label>
+        <p class="full" id="date-hint" aria-live="polite"></p>
         <label class="details">Тип события
           <select name="type" id="type">
             <option value="1">Пара</option><option value="2">Дедлайн</option>
