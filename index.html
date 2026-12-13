@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f6f7fb">
+  <meta name="description" content="Расписание учебной недели, дедлайны, экзамены и личные задачи. Планировщик на C++ и WebAssembly с сохранением в браузере.">
+  <title>Семестр · Расписание</title>
+  <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap bar">
+      <div class="brand"><img src="assets/mark.svg" width="38" height="38" alt="">Семестр</div>
+      <button id="about" class="engine" title="Как работает планировщик" aria-label="О проекте на C++ и WebAssembly">
+        C++ <span>·</span> WASM <svg class="icon"><use href="assets/icons.svg#info"/></svg>
+      </button>
+      <div class="grow"></div>
+      <span class="status" id="status" role="status">Загрузка…</span>
+      <button id="reset" class="secondary flat" disabled>
+        <svg class="icon"><use href="assets/icons.svg#rotate-ccw"/></svg>Сбросить демо
+      </button>
+    </div>
+  </header>
+  <main class="wrap">
+    <noscript>Для работы расписания включите JavaScript и WebAssembly.</noscript>
+    <section id="boot" class="panel boot" role="status">Загружаем планировщик…</section>
+    <div id="app" hidden>
+      <div id="warning" class="warning" role="alert" hidden></div>
+      <div class="headline">
+        <h1>Расписание</h1><span class="count" id="count" aria-live="polite"></span>
+        <div class="grow"></div>
+        <button class="secondary" id="quick" aria-pressed="false">
+          <svg class="icon"><use href="assets/icons.svg#flag"/></svg>Важные дедлайны
+        </button>
+        <button id="add" class="primary">
+          <svg class="icon"><use href="assets/icons.svg#plus"/></svg>Добавить<span class="wide"> событие</span>
+        </button>
+      </div>
+      <div class="layout">
+        <div class="side-slot" id="side-slot">
+          <aside class="panel side" id="side" aria-label="Календарь и фильтры">
+            <div class="month-head">
+              <h2 id="month"></h2>
+              <div class="grow"></div>
+              <button class="tool" id="month-prev" aria-label="Предыдущий месяц"><svg class="icon"><use href="assets/icons.svg#chevron-left"/></svg></button>
+              <button class="tool" id="month-next" aria-label="Следующий месяц"><svg class="icon"><use href="assets/icons.svg#chevron-right"/></svg></button>
+            </div>
+            <div class="weeknames" aria-hidden="true"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div>
+            <div id="calendar" class="calendar"></div>
+            <div class="divider"></div>
+            <div class="filter-label">
+              <h2>Тип события</h2>
+              <button id="clear" class="link" hidden>Снять фильтры</button>
+            </div>
+            <div id="types" aria-label="Тип события" role="group"></div>
+            <label class="priority-label" for="priority">Приоритет</label>
+            <div class="select">
+              <select id="priority">
+                <option value="">Все приоритеты</option>
+                <option value="3">Высокий</option>
+                <option value="2">Обычный</option>
+                <option value="1">Низкий</option>
+              </select>
+              <svg class="icon"><use href="assets/icons.svg#chevron-down"/></svg>
+            </div>
+          </aside>
+        </div>
+        <section class="panel agenda" aria-labelledby="period">
+          <div class="toolbar">
+            <div class="arrows">
+              <button class="tool" id="prev" aria-label="Назад"><svg class="icon"><use href="assets/icons.svg#chevron-left"/></svg></button>
+              <button class="tool" id="next" aria-label="Вперёд"><svg class="icon"><use href="assets/icons.svg#chevron-right"/></svg></button>
+            </div>
+            <h2 id="period" aria-live="polite"></h2>
+            <button class="secondary compact" id="today">Сегодня</button>
+            <div class="grow"></div>
+            <div class="switch" role="group" aria-label="Вид расписания">
+              <button id="week" aria-pressed="true">Неделя</button>
+              <button id="day" aria-pressed="false">День</button>
+            </div>
+            <button id="filters" class="tool mobile" aria-label="Календарь и фильтры">
+              <svg class="icon"><use href="assets/icons.svg#sliders-horizontal"/></svg>
+            </button>
+          </div>
+          <div class="mobile strip" id="strip"></div>
+          <div id="applied" class="applied" hidden></div>
+          <div id="schedule"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <dialog id="mobile-dialog" aria-label="Календарь и фильтры">
+    <div class="dialog-top"><h2>Календарь и фильтры</h2><button class="tool" data-close aria-label="Закрыть"><svg class="icon"><use href="assets/icons.svg#x"/></svg></button></div>
+    <div id="mobile-side-slot"></div>
+    <button class="primary stretch" id="show-results" data-close>Показать события</button>
+  </dialog>
+  <dialog id="editor" aria-labelledby="editor-title">
+    <form id="event-form" novalidate>
+      <div class="dialog-top"><h2 id="editor-title">Добавить событие</h2><button type="button" class="tool" data-close aria-label="Закрыть"><svg class="icon"><use href="assets/icons.svg#x"/></svg></button></div>
+      <p class="move-title" id="move-title" hidden></p>
+      <div class="fields">
+        <label class="full details">Название
+          <input name="title" id="title" autocomplete="off" maxlength="160" placeholder="Например, семинар по алгоритмам" required>
+        </label>
+        <label>Дата<input id="date" name="date" type="date" min="0001-01-01" max="9999-12-31" required></label>
+        <label>Время<input id="time" name="time" type="time"></label>
+        <label class="details">Тип события
+          <select name="type" id="type">
+            <option value="1">Пара</option><option value="2">Дедлайн</option>
+            <option value="3">Экзамен</option><option value="4">Личная задача</option>
+          </select>
+        </label>
+        <label class="details">Приоритет
+          <select name="priority" id="level">
+            <option value="3">Высокий</option><option value="2">Обычный</option><option value="1">Низкий</option>
+          </select>
+        </label>
+        <label class="full details">Место<input id="place" name="place" maxlength="120" autocomplete="off" placeholder="Аудитория или онлайн"></label>
+      </div>
+      <p id="form-error" class="error" role="alert" hidden></p>
+      <div class="dialog-buttons">
+        <button id="editor-delete" type="button" class="danger-text" hidden>Удалить</button>
+        <div class="grow"></div>
+        <button class="secondary" type="button" data-close>Отмена</button>
+        <button class="primary" id="submit">Добавить</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="confirm" aria-labelledby="confirm-title">
+    <div class="dialog-top"><h2 id="confirm-title"></h2><button class="tool" data-close aria-label="Закрыть"><svg class="icon"><use href="assets/icons.svg#x"/></svg></button></div>
+    <p class="description" id="confirm-text"></p>
+    <div class="dialog-buttons">
+      <div class="grow"></div>
+      <button class="secondary" data-close autofocus>Отмена</button>
+      <button class="primary destructive" id="confirm-action"></button>
+    </div>
+  </dialog>
+  <dialog id="info" aria-label="О проекте">
+    <div class="dialog-top"><h2>О планировщике</h2><button class="tool" data-close aria-label="Закрыть"><svg class="icon"><use href="assets/icons.svg#x"/></svg></button></div>
+    <p class="description">Это браузерная версия учебного проекта «Планировщик учебного семестра». Календарь, проверка данных, фильтры и изменение событий выполняются в C++, собранном в WebAssembly.</p>
+    <p class="description">Расписание хранится в этом браузере. При сбросе возвращаются девять учебных событий, восемь из которых приходятся на 14–20 декабря 2026 года.</p>
+    <div id="engine-state" class="engine-state"></div>
+    <div class="dialog-buttons"><a class="link" href="https://github.com/ssd2008/ssd2008.github.io" target="_blank" rel="noopener">Код на GitHub <svg class="icon"><use href="assets/icons.svg#external-link"/></svg></a><div class="grow"></div><button class="primary" data-close>Понятно</button></div>
+  </dialog>
+  <div id="actions" class="popup panel" hidden>
+    <button data-action="edit"><svg class="icon"><use href="assets/icons.svg#pencil"/></svg>Изменить</button>
+    <button data-action="move"><svg class="icon"><use href="assets/icons.svg#calendar-arrow-right"/></svg>Перенести</button>
+    <button data-action="delete" class="danger-text"><svg class="icon"><use href="assets/icons.svg#trash-2"/></svg>Удалить</button>
+  </div>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
